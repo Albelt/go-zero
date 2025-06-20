@@ -9,6 +9,7 @@ import (
 type (
 	// MiddlewaresConf is the config of middlewares.
 	MiddlewaresConf struct {
+		RouteInfo  bool `json:",default=true"`
 		Trace      bool `json:",default=true"`
 		Log        bool `json:",default=true"`
 		Prometheus bool `json:",default=true"`

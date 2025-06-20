@@ -144,6 +144,12 @@ func (ng *engine) buildChainWithNativeMiddlewares(fr featuredRoutes, route Route
 	metrics *stat.Metrics) chain.Chain {
 	chn := chain.New()
 
+	if ng.conf.Middlewares.RouteInfo {
+		chn = chn.Append(handler.RouteInfoHandler(ng.conf.Name,
+			route.Method,
+			route.Path))
+	}
+
 	if ng.conf.Middlewares.Trace {
 		chn = chn.Append(handler.TraceHandler(ng.conf.Name,
 			route.Path,
