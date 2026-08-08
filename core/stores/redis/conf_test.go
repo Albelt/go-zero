@@ -41,6 +41,31 @@ func TestRedisConf(t *testing.T) {
 			ok: true,
 		},
 		{
+			name: "sentinel",
+			RedisConf: RedisConf{
+				Host:       "sentinel-1:26379, sentinel-2:26379",
+				Type:       SentinelType,
+				MasterName: "mymaster",
+			},
+			ok: true,
+		},
+		{
+			name: "sentinel missing host",
+			RedisConf: RedisConf{
+				Type:       SentinelType,
+				MasterName: "mymaster",
+			},
+			ok: false,
+		},
+		{
+			name: "sentinel missing master name",
+			RedisConf: RedisConf{
+				Host: "sentinel-1:26379",
+				Type: SentinelType,
+			},
+			ok: false,
+		},
+		{
 			name: "ok",
 			RedisConf: RedisConf{
 				Host: "localhost:6379",
@@ -117,4 +142,17 @@ func TestRedisKeyConf(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRedisConfValidationDoesNotLeakCredentials(t *testing.T) {
+	err := RedisConf{
+		Host:         "sentinel-1:26379",
+		Type:         SentinelType,
+		Pass:         "redis-password",
+		SentinelPass: "sentinel-password",
+	}.Validate()
+	assert.ErrorContains(t, err, "MasterName")
+	assert.ErrorContains(t, err, SentinelType)
+	assert.NotContains(t, err.Error(), "redis-password")
+	assert.NotContains(t, err.Error(), "sentinel-password")
 }

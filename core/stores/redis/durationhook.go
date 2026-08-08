@@ -145,9 +145,41 @@ func logDuration(ctx context.Context, cmds []red.Cmder, duration time.Duration) 
 			if i > 0 {
 				build.WriteByte(' ')
 			}
+			if isSensitiveRedisArg(cmd, i) {
+				build.WriteString("***")
+				continue
+			}
 			build.WriteString(mapping.Repr(arg))
 		}
 		buf.WriteString(build.String())
 	}
 	logx.WithContext(ctx).WithDuration(duration).Slowf("[REDIS] slowcall on executing: %s", buf.String())
+}
+
+func isSensitiveRedisArg(cmd red.Cmder, index int) bool {
+	if index == 0 {
+		return false
+	}
+
+	args := cmd.Args()
+	switch strings.ToLower(cmd.Name()) {
+	case "auth":
+		return true
+	case "hello":
+		// HELLO [protover [AUTH username password]] includes both credentials.
+		for i := 1; i < len(args); i++ {
+			if strings.EqualFold(mapping.Repr(args[i]), "auth") {
+				return index == i+1 || index == i+2
+			}
+		}
+	case "config":
+		// CONFIG SET requirepass <password>
+		return len(args) > 3 && strings.EqualFold(mapping.Repr(args[1]), "set") &&
+			strings.EqualFold(mapping.Repr(args[2]), "requirepass") && index == 3
+	case "acl":
+		// ACL SETUSER ... >password / #hashed-password
+		return strings.HasPrefix(mapping.Repr(args[index]), ">") || strings.HasPrefix(mapping.Repr(args[index]), "#")
+	}
+
+	return false
 }

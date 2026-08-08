@@ -118,6 +118,19 @@ func TestLogDuration(t *testing.T) {
 	assert.True(t, strings.Contains(w.String(), `get foo\nset bar 0`))
 }
 
+func TestLogDurationRedactsCredentials(t *testing.T) {
+	w := logtest.NewCollector(t)
+
+	logDuration(context.Background(), []red.Cmder{
+		red.NewCmd(context.Background(), "hello", 3, "auth", "default", "redis-password"),
+		red.NewCmd(context.Background(), "auth", "sentinel-user", "sentinel-password"),
+	}, time.Second)
+
+	assert.Contains(t, w.String(), "hello 3 auth *** ***\\nauth *** ***")
+	assert.NotContains(t, w.String(), "redis-password")
+	assert.NotContains(t, w.String(), "sentinel-password")
+}
+
 func TestFormatError(t *testing.T) {
 	// Test case: err is OpError
 	err := &net.OpError{

@@ -1,6 +1,7 @@
 package redis
 
 import (
+	"crypto/tls"
 	"fmt"
 
 	red "github.com/redis/go-redis/v9"
@@ -46,6 +47,10 @@ type ClosableNode interface {
 // The returned ClosableNode must be closed when no longer needed to release resources.
 func CreateBlockingNode(r *Redis) (ClosableNode, error) {
 	timeout := readWriteTimeout + blockingQueryTimeout
+	var tlsConfig *tls.Config
+	if r.tls {
+		tlsConfig = &tls.Config{InsecureSkipVerify: true}
+	}
 
 	switch r.Type {
 	case NodeType:
@@ -58,6 +63,7 @@ func CreateBlockingNode(r *Redis) (ClosableNode, error) {
 			PoolSize:                 1,
 			MinIdleConns:             1,
 			ReadTimeout:              timeout,
+			TLSConfig:                tlsConfig,
 			Protocol:                 r.protocol,
 			DisableIdentity:          r.identity,
 			MaintNotificationsConfig: r.maintNotificationsConfig(),
@@ -72,11 +78,18 @@ func CreateBlockingNode(r *Redis) (ClosableNode, error) {
 			PoolSize:                 1,
 			MinIdleConns:             1,
 			ReadTimeout:              timeout,
+			TLSConfig:                tlsConfig,
 			Protocol:                 r.protocol,
 			DisableIdentity:          r.identity,
 			MaintNotificationsConfig: r.maintNotificationsConfig(),
 		})
 		return &clusterBridge{client}, nil
+	case SentinelType:
+		client := red.NewFailoverClient(newFailoverOptions(r, 1, 1, timeout))
+		for _, hook := range append([]red.Hook{defaultDurationHook, breakerHook{brk: r.brk}}, r.hooks...) {
+			client.AddHook(hook)
+		}
+		return &clientBridge{client}, nil
 	default:
 		return nil, fmt.Errorf("unknown redis type: %s", r.Type)
 	}

@@ -21,6 +21,8 @@ const (
 	ClusterType = "cluster"
 	// NodeType means redis node.
 	NodeType = "node"
+	// SentinelType means Redis Sentinel failover client.
+	SentinelType = "sentinel"
 	// Nil is an alias of redis.Nil.
 	Nil = red.Nil
 
@@ -58,6 +60,9 @@ type (
 		Type               string
 		User               string
 		Pass               string
+		masterName         string
+		sentinelUser       string
+		sentinelPass       string
 		protocol           int
 		identity           bool
 		maintNotifications maintnotifications.Mode
@@ -128,28 +133,7 @@ func NewRedis(conf RedisConf, opts ...Option) (*Redis, error) {
 		return nil, err
 	}
 
-	if conf.Type == ClusterType {
-		opts = append([]Option{Cluster()}, opts...)
-	}
-	if len(conf.User) > 0 {
-		opts = append([]Option{WithUser(conf.User)}, opts...)
-	}
-	if len(conf.Pass) > 0 {
-		opts = append([]Option{WithPass(conf.Pass)}, opts...)
-	}
-	if conf.Tls {
-		opts = append([]Option{WithTLS()}, opts...)
-	}
-	if conf.Protocol > 0 {
-		opts = append([]Option{WithProtocol(conf.Protocol)}, opts...)
-	}
-	if conf.DisableIdentity {
-		opts = append([]Option{WithIdentity()}, opts...)
-	}
-	if len(conf.MaintNotifications) > 0 {
-		opts = append([]Option{WithMaintNotifications(conf.MaintNotifications)}, opts...)
-	}
-
+	opts = append(redisConfOptions(conf), opts...)
 	rds := newRedis(conf.Host, opts...)
 	if !conf.NonBlock {
 		if err := rds.checkConnection(conf.PingTimeout); err != nil {
@@ -158,6 +142,41 @@ func NewRedis(conf RedisConf, opts ...Option) (*Redis, error) {
 	}
 
 	return rds, nil
+}
+
+func redisConfOptions(conf RedisConf) []Option {
+	var opts []Option
+	if conf.Type == ClusterType {
+		opts = append(opts, Cluster())
+	} else if conf.Type == SentinelType {
+		opts = append(opts, Sentinel(conf.MasterName))
+	}
+	if len(conf.User) > 0 {
+		opts = append(opts, WithUser(conf.User))
+	}
+	if len(conf.Pass) > 0 {
+		opts = append(opts, WithPass(conf.Pass))
+	}
+	if len(conf.SentinelUser) > 0 {
+		opts = append(opts, WithSentinelUser(conf.SentinelUser))
+	}
+	if len(conf.SentinelPass) > 0 {
+		opts = append(opts, WithSentinelPass(conf.SentinelPass))
+	}
+	if conf.Tls {
+		opts = append(opts, WithTLS())
+	}
+	if conf.Protocol > 0 {
+		opts = append(opts, WithProtocol(conf.Protocol))
+	}
+	if conf.DisableIdentity {
+		opts = append(opts, WithIdentity())
+	}
+	if len(conf.MaintNotifications) > 0 {
+		opts = append(opts, WithMaintNotifications(conf.MaintNotifications))
+	}
+
+	return opts
 }
 
 // NewScript returns a new Script instance.
@@ -2704,6 +2723,14 @@ func Cluster() Option {
 	}
 }
 
+// Sentinel customizes the given Redis to discover the named master through Sentinel.
+func Sentinel(masterName string) Option {
+	return func(r *Redis) {
+		r.Type = SentinelType
+		r.masterName = masterName
+	}
+}
+
 // SetSlowThreshold sets the slow threshold.
 func SetSlowThreshold(threshold time.Duration) {
 	slowThreshold.Set(threshold)
@@ -2734,6 +2761,20 @@ func WithTLS() Option {
 func WithUser(user string) Option {
 	return func(r *Redis) {
 		r.User = user
+	}
+}
+
+// WithSentinelUser customizes the Sentinel ACL username.
+func WithSentinelUser(user string) Option {
+	return func(r *Redis) {
+		r.sentinelUser = user
+	}
+}
+
+// WithSentinelPass customizes the Sentinel password.
+func WithSentinelPass(pass string) Option {
+	return func(r *Redis) {
+		r.sentinelPass = pass
 	}
 }
 
@@ -2769,6 +2810,8 @@ func getRedis(r *Redis) (RedisNode, error) {
 		return getCluster(r)
 	case NodeType:
 		return getClient(r)
+	case SentinelType:
+		return getSentinel(r)
 	default:
 		return nil, fmt.Errorf("redis type '%s' is not supported", r.Type)
 	}
